@@ -15,7 +15,6 @@ import pandas as pd
 import json
 import re
 import tabix
-import subprocess
 
 ##### check integer #####
 def is_int(s):
@@ -86,17 +85,24 @@ def getSNP(text, ids, datadir, maxP):
 def getGene(text, ids, datadir, genesdir, maxP):
     text = text.upper()
     if not re.match(r'^ENSG', text):
-        stdo = subprocess.Popen("grep "+text+" "+genesdir, stdout=subprocess.PIPE, shell=True)
-        stdo = stdo.communicate()[0]
-        stdo = stdo.strip().split("\n")
-        if len(stdo)>0:
+        # Look the symbol / Entrez ID / alias up in the gene table in Python
+        # (this used to shell out to grep with the user's text)
+        if os.path.isfile(genesdir):
             with open(genesdir, 'r') as ensg:
-                header = ensg.readline().strip().split()
-            for l in stdo:
-                l = l.split()
-                if l[header.index("external_gene_name")]==text or l[header.index("hgnc_symbol")]==text or l[header.index("entrezID")]==text or '|'+text+'|' in l[header.index("alias")]:
-                    text = l[0]
-                    break;
+                header = ensg.readline().rstrip("\n").split("\t")
+                iName = header.index("external_gene_name")
+                iHgnc = header.index("hgnc_symbol")
+                iEntrez = header.index("entrezID")
+                iAlias = header.index("alias")
+                for line in ensg:
+                    if text not in line.upper():
+                        continue
+                    l = line.rstrip("\n").split("\t")
+                    if len(l) <= iAlias:
+                        continue
+                    if l[iName].upper()==text or l[iHgnc].upper()==text or l[iEntrez]==text or '|'+text+'|' in l[iAlias].upper():
+                        text = l[0]
+                        break
         if not re.match(r'^ENSG', text):
             return "Gene_id_not_match"
 
@@ -112,11 +118,11 @@ def getGene(text, ids, datadir, genesdir, maxP):
 
     out = []
     p = {}
-    genes = pd.read_csv(datadir+"/magma.P.txt", delim_whitespace=True, header=0, dtype=str, usecols=["GENE"])
+    genes = pd.read_csv(datadir+"/magma.P.txt", sep=r"\s+", header=0, dtype=str, usecols=["GENE"])
     genes = np.array(genes)[:,0]
     if text in genes:
         idx = list(genes).index(text)
-        tmp = pd.read_csv(datadir+"/magma.P.txt", delim_whitespace=True, header=None, dtype=str, skiprows=idx+1, nrows=1)
+        tmp = pd.read_csv(datadir+"/magma.P.txt", sep=r"\s+", header=None, dtype=str, skiprows=idx+1, nrows=1)
         tmp = np.array(tmp)[0,:]
         for i in range(1, len(tmp)):
             if i in ids and tmp[i]!="NA" and float(tmp[i])<maxP:
